@@ -1,0 +1,872 @@
+openapi: 3.0.3
+info:
+  title: Jobbee API
+  description: REST API for user accounts, job listings, and job applications.
+  version: 1.0.0
+servers:
+  - url: /api/v1
+    description: API v1
+tags:
+  - name: Authentication
+  - name: Jobs
+  - name: Users
+paths:
+  /register:
+    post:
+      tags: [Authentication]
+      summary: Register a user
+      description: Creates an account. The role may be user or employeer; it defaults to user.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+                role:
+                  type: string
+                  enum: [user, employeer]
+      responses:
+        '200':
+          description: Account created; token is also set in an HTTP-only cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+  /login:
+    post:
+      tags: [Authentication]
+      summary: Log in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Authenticated; token is also set in an HTTP-only cookie.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/TokenResponse'
+                  - type: object
+                    properties:
+                      name:
+                        type: string
+                      email:
+                        type: string
+                        format: email
+                      role:
+                        $ref: '#/components/schemas/UserRole'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /password/forgot:
+    post:
+      tags: [Authentication]
+      summary: Request a password-reset email
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Reset email sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '404':
+          $ref: '#/components/responses/Error'
+  /password/reset/{token}:
+    put:
+      tags: [Authentication]
+      summary: Reset a password
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Password reset; token is also set in an HTTP-only cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+  /logout:
+    get:
+      tags: [Authentication]
+      summary: Log out
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Logged out; authentication cookie is expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+  /jobs:
+    get:
+      tags: [Jobs]
+      summary: List and search jobs
+      description: Supports filtering, sorting, field selection, topic search, and pagination.
+      security: []
+      parameters:
+        - name: sort
+          in: query
+          description: Comma-separated fields to sort by; prefix a field with '-' for descending order.
+          schema:
+            type: string
+          example: -postingDate,salary
+        - name: fields
+          in: query
+          description: Comma-separated response fields to include.
+          schema:
+            type: string
+          example: title,company,salary
+        - name: q
+          in: query
+          description: Topic search phrase; hyphens are treated as spaces.
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 10
+        - name: salary[gte]
+          in: query
+          description: Advanced numeric filters accept gt, gte, lt, lte, and in operators.
+          schema:
+            type: number
+        - name: salary[lte]
+          in: query
+          schema:
+            type: number
+        - name: industry
+          in: query
+          description: Job model field filters may also be supplied as query parameters.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Matching jobs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+  /job/{id}/{slug}:
+    get:
+      tags: [Jobs]
+      summary: Get a job by ID and slug
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Job details.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/Job'
+        '404':
+          $ref: '#/components/responses/Error'
+  /job/radius/{zipcode}/{distance}:
+    get:
+      tags: [Jobs]
+      summary: Find jobs within a radius
+      description: Distance is measured in miles. The current service uses configured coordinates for its radius search.
+      security: []
+      parameters:
+        - name: zipcode
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: distance
+          in: path
+          required: true
+          description: Search radius in miles.
+          schema:
+            type: number
+            minimum: 0
+      responses:
+        '200':
+          description: Jobs found within the requested radius.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobListResponse'
+  /jobs/status/{topic}:
+    get:
+      tags: [Jobs]
+      summary: Get job statistics for a topic
+      security: []
+      parameters:
+        - name: topic
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Aggregated job statistics.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/JobStatistics'
+        '404':
+          $ref: '#/components/responses/Error'
+  /job/new:
+    post:
+      tags: [Jobs]
+      summary: Create a job listing
+      description: Requires an authenticated employeer or admin account.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobCreate'
+      responses:
+        '200':
+          description: Job created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobMutationResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /job/{id}:
+    put:
+      tags: [Jobs]
+      summary: Update a job listing
+      description: Requires an authenticated employeer or admin account.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobUpdate'
+      responses:
+        '200':
+          description: Job updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobMutationResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags: [Jobs]
+      summary: Delete a job listing
+      description: Requires an authenticated employeer or admin account.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Job deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobMutationResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /job/{id}/apply:
+    put:
+      tags: [Jobs]
+      summary: Apply for a job
+      description: Requires a user account. Upload a PDF or DOCX resume smaller than 2 MB.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Application submitted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: string
+                    description: Stored resume filename.
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /me:
+    get:
+      tags: [Users]
+      summary: Get the authenticated user's profile
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        '200':
+          description: User profile and applied-job details.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Error'
+  /jobs/applied:
+    get:
+      tags: [Users]
+      summary: List jobs applied to by the authenticated user
+      description: Requires a user account.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/JobList'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /jobs/published:
+    get:
+      tags: [Users]
+      summary: List jobs published by the authenticated employer
+      description: Requires an employeer or admin account.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/JobList'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /password/update:
+    put:
+      tags: [Users]
+      summary: Update the authenticated user's password
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                newPassword:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Password updated; a new token is also set in an HTTP-only cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /me/update:
+    put:
+      tags: [Users]
+      summary: Update the authenticated user's profile
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Profile updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Error'
+  /me/delete:
+    delete:
+      tags: [Users]
+      summary: Delete the authenticated user's account
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Account deleted; authentication cookie is expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+  /admin/users:
+    get:
+      tags: [Users]
+      summary: List users
+      description: Requires an admin account. Supports filtering, sorting, field selection, and pagination.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Fields'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Matching users.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  results:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/user/{id}:
+    delete:
+      tags: [Users]
+      summary: Delete a user account
+      description: Requires an admin account.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: User deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: token
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        description: MongoDB ObjectId
+    Sort:
+      name: sort
+      in: query
+      schema:
+        type: string
+      example: -createdAt
+    Fields:
+      name: fields
+      in: query
+      schema:
+        type: string
+      example: name,email,role
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 10
+  responses:
+    Error:
+      description: Request failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    JobList:
+      description: Matching jobs.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/JobListResponse'
+  schemas:
+    UserRole:
+      type: string
+      enum: [user, employeer, admin]
+    TokenResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        token:
+          type: string
+        statusCode:
+          type: integer
+    MessageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        statusCode:
+          type: integer
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+        statusCode:
+          type: integer
+    User:
+      type: object
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/UserRole'
+        createdAt:
+          type: string
+          format: date-time
+        jobsApplied:
+          type: array
+          items:
+            $ref: '#/components/schemas/AppliedJob'
+    AppliedJob:
+      type: object
+      properties:
+        title:
+          type: string
+        company:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        skills:
+          type: array
+          items:
+            type: string
+        jobType:
+          type: string
+        experience:
+          type: string
+        salary:
+          type: number
+        lastDate:
+          type: string
+          format: date-time
+    JobCreate:
+      allOf:
+        - $ref: '#/components/schemas/JobFields'
+        - type: object
+          required:
+            - title
+            - description
+            - address
+            - company
+            - industry
+            - jobType
+            - minEducation
+            - experience
+            - salary
+            - user
+    JobUpdate:
+      allOf:
+        - $ref: '#/components/schemas/JobFields'
+      description: Partial job update. Fields not being changed may be omitted.
+    JobFields:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 1000
+        email:
+          type: string
+          format: email
+        address:
+          type: string
+        company:
+          type: string
+        industry:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [Business, Information Technology, Banking, Education/Training, Telecommunication, Others]
+        jobType:
+          type: string
+          enum: [Permanent, Temporary, Internship]
+        minEducation:
+          type: string
+          enum: [Bachelors, Masters, PhD]
+        position:
+          type: integer
+          default: 1
+        experience:
+          type: string
+          enum: [No experience, 1 Year - 2 Years, 2 Year - 5 Years, 5+ years]
+        salary:
+          type: number
+        lastDate:
+          type: string
+          format: date-time
+        user:
+          type: string
+          description: MongoDB ObjectId of the job owner.
+    Job:
+      allOf:
+        - $ref: '#/components/schemas/JobFields'
+        - type: object
+          properties:
+            _id:
+              type: string
+            slug:
+              type: string
+            location:
+              $ref: '#/components/schemas/Location'
+            postingDate:
+              type: string
+              format: date-time
+    Location:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [Point]
+        coordinates:
+          type: array
+          items:
+            type: number
+          minItems: 2
+          maxItems: 2
+        formattedAddress:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        zipcode:
+          type: string
+        country:
+          type: string
+    JobListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        results:
+          type: integer
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Job'
+    JobMutationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/Job'
+    JobStatistics:
+      type: object
+      properties:
+        _id:
+          type: string
+          description: Experience level, uppercased.
+        totalJobs:
+          type: integer
+        avgPositions:
+          type: number
+        minSalary:
+          type: number
+        maxSalary:
+          type: number
+        avgSalary:
+          type: number
