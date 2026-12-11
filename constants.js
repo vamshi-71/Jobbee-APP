@@ -240,7 +240,7 @@ const MESSAGES = {
 
 const RATE_LIMIT = {
     WINDOW_MS: 10*60*1000, //10mins
-    MAX_REQUESTS: 5, 
+    MAX_REQUESTS: 50, 
 }
 
 const formatMessage = (template, values) => Object.entries(values || {}).reduce(

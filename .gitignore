@@ -1,3 +1,8 @@
 package-lock.json
 node_modules
 config.env
+
+# Local Copilot requirement workflow
+.github/agents/senior-job-platform-developer.agent.md
+.github/agents/requirement-reference.md
+.github/prompts/requirement.prompt.md
